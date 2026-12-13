@@ -1,6 +1,8 @@
 // ==UserScript==
 // @name         Vk Video Download
-// @version      1.0
+// @version      1.1
+// @updateURL    https://raw.githubusercontent.com/ImoutoChan/extra-userscripts/master/vk-video-links.js
+// @downloadURL  https://raw.githubusercontent.com/ImoutoChan/extra-userscripts/master/vk-video-links.js
 // @description  Try download vidosiki
 // @author       ImoutoChan
 // @match        https://vk.com/*
