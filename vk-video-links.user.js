@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         Vk Video Download
-// @version      1.2
+// @version      1.3
 // @author       ImoutoChan
 // @description  Show download links for VK videos.
-// @updateURL    https://raw.githubusercontent.com/ImoutoChan/extra-userscripts/master/vk-video-links.js
-// @downloadURL  https://raw.githubusercontent.com/ImoutoChan/extra-userscripts/master/vk-video-links.js
+// @updateURL    https://raw.githubusercontent.com/ImoutoChan/extra-userscripts/master/vk-video-links.user.js
+// @downloadURL  https://raw.githubusercontent.com/ImoutoChan/extra-userscripts/master/vk-video-links.user.js
 // @match        https://vk.com/*
 // @grant        none
 // ==/UserScript==
