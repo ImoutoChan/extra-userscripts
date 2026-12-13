@@ -1,10 +1,11 @@
 // ==UserScript==
-// @name         Shifty’s Pad — экспорт NIKKE в CSV
+// @name         Shifty’s Pad — NIKKE CSV Export
 // @namespace    nikke-local-export
-// @version      1.0.1
+// @version      1.0.2
+// @author       ImoutoChan
+// @description  Export your NIKKE roster, levels and equipment from Shifty’s Pad to CSV.
 // @updateURL    https://raw.githubusercontent.com/ImoutoChan/extra-userscripts/master/nikke-export.user.js
 // @downloadURL  https://raw.githubusercontent.com/ImoutoChan/extra-userscripts/master/nikke-export.user.js
-// @description  Скачивает список персонажей текущего игрового профиля с уровнями и экипировкой.
 // @match        https://www.blablalink.com/shiftyspad/nikke-list*
 // @grant        none
 // @sandbox      raw
@@ -43,17 +44,17 @@
             if (!pinia) await delay(250);
         }
         if (!pinia) {
-            throw new Error("Shifty’s Pad ещё не загрузился. Обновите страницу и повторите экспорт.");
+            throw new Error("Shifty’s Pad is still loading. Refresh the page and try exporting again.");
         }
 
         // Vite assigns short export names that can change at each deploy.
         const entry = [...document.querySelectorAll('script[type="module"][src]')]
             .map((script) => new URL(script.src))
             .find((url) => url.origin === host && /\/assets\/index-[\w-]+\.js$/.test(url.pathname));
-        if (!entry) throw new Error("Не найден основной модуль Shifty’s Pad.");
+        if (!entry) throw new Error("Could not find the main Shifty’s Pad module.");
 
         const response = await fetch(entry, { signal: AbortSignal.timeout(15_000) });
-        if (!response.ok) throw new Error("Не удалось прочитать основной модуль Shifty’s Pad.");
+        if (!response.ok) throw new Error("Could not read the main Shifty’s Pad module.");
         const source = await response.text();
         const exports = [...source.matchAll(/\bexport\s*\{([^{}]+)\}/g)].at(-1)?.[1] ?? "";
         const aliases = new Map();
@@ -69,7 +70,7 @@
         const resourceUrl = modules[aliases.get("getIngameResourceUrl")];
         if (typeof useUserStore !== "function" || typeof client?.request !== "function" ||
             typeof resourceUrl !== "function") {
-            throw new Error("Shifty’s Pad изменил клиентский модуль. Скрипт нужно обновить.");
+            throw new Error("The Shifty’s Pad client module has changed. Update the script.");
         }
         return { store: useUserStore(pinia), client, resourceUrl };
     }
@@ -85,8 +86,8 @@
             });
         } catch (error) {
             const code = error?.response?.status ?? error?.code;
-            const status = Number.isInteger(Number(code)) ? ` (код ${code})` : "";
-            throw new Error(`Не удалось получить данные Shifty’s Pad${status}. Проверьте вход и повторите экспорт.`);
+            const status = Number.isInteger(Number(code)) ? ` (code ${code})` : "";
+            throw new Error(`Could not retrieve Shifty’s Pad data${status}. Check your sign-in status and try again.`);
         }
     }
 
@@ -94,11 +95,11 @@
         try {
             await store.initUser();
         } catch {
-            throw new Error("Войдите в Blablalink и снова откройте список персонажей.");
+            throw new Error("Sign in to Blablalink and reopen the character list.");
         }
         const openId = store.intl_open_id;
         if (typeof openId !== "string" || !openId.trim()) {
-            throw new Error("Shifty’s Pad не загрузил данные аккаунта. Проверьте вход в Blablalink.");
+            throw new Error("Shifty’s Pad could not load your account. Check your Blablalink sign-in status.");
         }
         const roleState = store.self_shifty_user?.user_role_info;
         const savedRole = roleState?.value ?? roleState;
@@ -107,7 +108,7 @@
             : (await readGame(client, "proxy/Game/GetSavedRoleInfo"))?.role_info;
         const areaId = Number(role?.area_id);
         if (!Number.isInteger(areaId) || areaId <= 0) {
-            throw new Error("Выберите игровой сервер и привяжите профиль в Shifty’s Pad.");
+            throw new Error("Select a game server and link your profile in Shifty’s Pad.");
         }
         return { intl_open_id: openId, nikke_area_id: areaId };
     }
@@ -115,26 +116,26 @@
     async function readRoster(client, profile, setStatus) {
         const roster = (await readGame(client, "proxy/Game/GetUserCharacters", profile))?.characters;
         if (!Array.isArray(roster) || roster.some((row) => !(Number(row?.name_code) > 0))) {
-            throw new Error("Shifty’s Pad вернул список персонажей в неизвестном формате.");
+            throw new Error("Shifty’s Pad returned an unexpected roster format.");
         }
-        if (roster.length === 0) throw new Error("В выбранном профиле нет персонажей для экспорта.");
+        if (roster.length === 0) throw new Error("The selected profile has no characters to export.");
         const characters = indexBy(roster, "name_code");
         if (characters.size !== roster.length) {
-            throw new Error("Shifty’s Pad вернул повторяющиеся ID персонажей.");
+            throw new Error("Shifty’s Pad returned duplicate character IDs.");
         }
 
         const codes = [...characters.keys()];
         const details = new Map();
         for (let i = 0; i < codes.length; i += batchSize) {
             const batch = codes.slice(i, i + batchSize);
-            setStatus(`Характеристики ${i + 1}–${i + batch.length} из ${codes.length}…`);
+            setStatus(`Stats ${i + 1}–${i + batch.length} of ${codes.length}…`);
             const data = await readGame(client, "proxy/Game/GetUserCharacterDetails", {
                 ...profile,
                 name_codes: batch,
             });
             const byCode = indexBy(data?.character_details, "name_code");
             for (const code of batch) {
-                if (!byCode.has(code)) throw new Error(`Shifty’s Pad пропустил характеристики NIKKE #${code}. Повторите экспорт.`);
+                if (!byCode.has(code)) throw new Error(`Shifty’s Pad returned no stats for NIKKE #${code}. Try exporting again.`);
                 details.set(code, byCode.get(code));
             }
             if (i + batchSize < codes.length) await delay(300);
@@ -286,7 +287,7 @@
     controls.id = controlId;
     controls.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647;max-width:calc(100vw - 32px);padding:10px;border-radius:8px;background:#19212e;color:white;font:14px/1.4 system-ui;box-shadow:0 2px 12px #0006";
     const button = document.createElement("button");
-    button.textContent = "Скачать NIKKE CSV";
+    button.textContent = "Download NIKKE CSV";
     button.style.cssText = "display:block;padding:8px 12px;border:0;border-radius:5px;background:#2863cc;color:white;cursor:pointer";
     const status = document.createElement("div");
     status.setAttribute("role", "status");
@@ -297,19 +298,19 @@
     button.addEventListener("click", async () => {
         if (button.disabled) return;
         button.disabled = true;
-        setStatus("Подключаюсь к Shifty’s Pad…");
+        setStatus("Connecting to Shifty’s Pad…");
         try {
             const { store, client, resourceUrl } = await connectToShiftysPad();
             const profile = await readProfile(store, client);
             const { characters, details } = await readRoster(client, profile, setStatus);
-            setStatus("Загружаю справочники экипировки и предметов…");
+            setStatus("Loading equipment and item catalogs…");
             const dictionaries = await readDictionaries(resourceUrl, characters, details);
             const { csv, missing } = buildCsv(characters, details, dictionaries);
             downloadCsv(csv);
-            const note = missing ? ` Справочных названий не найдено: ${missing}.` : "";
-            setStatus(`Файл подготовлен. Персонажей: ${characters.size}.${note}`);
+            const note = missing ? ` Missing reference names: ${missing}.` : "";
+            setStatus(`File ready. Characters: ${characters.size}.${note}`);
         } catch (error) {
-            setStatus(error.message || "Не удалось подготовить CSV.");
+            setStatus(error.message || "Could not prepare the CSV.");
         } finally {
             button.disabled = false;
         }

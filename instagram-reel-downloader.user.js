@@ -1,10 +1,11 @@
 // ==UserScript==
 // @name         IG Reel Downloader (Clean Inline Button)
 // @namespace    ig-reel-dl
-// @version      2.1
+// @version      2.2
+// @author       ImoutoChan
+// @description  Add an inline download button to Instagram posts and Reels.
 // @updateURL    https://raw.githubusercontent.com/ImoutoChan/extra-userscripts/master/instagram-reel-downloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/ImoutoChan/extra-userscripts/master/instagram-reel-downloader.user.js
-// @description  Adds a real inline download button next to Comment/Share that downloads best DASH video+audio
 // @match        https://www.instagram.com/reel/*
 // @match        https://www.instagram.com/p/*
 // @match        https://www.instagram.com/*

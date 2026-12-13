@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         Vk Video Download
-// @version      1.1
+// @version      1.2
+// @author       ImoutoChan
+// @description  Show download links for VK videos.
 // @updateURL    https://raw.githubusercontent.com/ImoutoChan/extra-userscripts/master/vk-video-links.js
 // @downloadURL  https://raw.githubusercontent.com/ImoutoChan/extra-userscripts/master/vk-video-links.js
-// @description  Try download vidosiki
-// @author       ImoutoChan
 // @match        https://vk.com/*
 // @grant        none
 // ==/UserScript==
@@ -14,7 +14,7 @@
 
 class Injection {
     constructor () {
-        // TODO: Check is demon ready
+        // TODO: Check whether the daemon is ready
         this.extensionId = window.vkfExtensionId;
 
         this.modules = {};

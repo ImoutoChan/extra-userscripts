@@ -1,10 +1,11 @@
 // ==UserScript==
 // @name         youtube-lick
 // @namespace    local.youtube-max
-// @version      0.6.2
+// @version      0.6.3
+// @author       ImoutoChan
+// @description  Download YouTube videos and Shorts and merge video and audio without re-encoding.
 // @updateURL    https://raw.githubusercontent.com/ImoutoChan/extra-userscripts/master/youtube-lick.user.js
 // @downloadURL  https://raw.githubusercontent.com/ImoutoChan/extra-userscripts/master/youtube-lick.user.js
-// @description  Скачивание видео и Shorts. Лучшие доступные потоки, объединение без перекодирования в браузере.
 // @match        https://www.youtube.com/*
 // @match        https://youtube.com/*
 // @run-at       document-start
@@ -33,7 +34,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '0.6.1';
+  const VERSION = '0.6.3';
   const INSTANCE = crypto.randomUUID();
   const CLIENT_PROFILES = {
     TV: { name: 'TVHTML5', version: '5.20260707', id: '7', userAgent: 'Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1', deviceMake: 'Samsung', deviceModel: 'UKS9800', osName: 'Tizen', osVersion: '2.4.0' },
@@ -114,7 +115,7 @@
     const attempts = job.attempts ||= [];
     const record = { ...detail, ...(error ? { error: redact(error.message || error), status: error.status || null } : {}) };
     if (attempts.length < 60) attempts.push(record);
-    if (error && attempts.length <= 10) log('warn', 'Источник отклонён', record);
+    if (error && attempts.length <= 10) log('warn', 'Source rejected', record);
     if (error) job.lastSourceError = error;
     return record;
   }
@@ -145,7 +146,7 @@
         // transform its n parameter must not prevent the real HTTP/packet probe.
         // Encrypted s signatures still require successful deciphering.
         if (cipher || error.name === 'AbortError') throw error;
-        log('warn', 'Не удалось обработать n; проверяется исходная подписанная ссылка', { source, reason: redact(error.message) });
+        log('warn', 'Could not process n. Checking the original signed URL', { source, reason: redact(error.message) });
       }
     }
     // YouTube.js rewrites cver using its generic client constants. Preserve the
@@ -279,7 +280,7 @@
       channels: number(format.audio_channels || format.audioChannels),
       sampleRate: number(format.audio_sample_rate || format.audioSampleRate),
       language: format.language || track?.id?.split('.')[0] || '',
-      original: Boolean(format.is_original || /original|оригинал/i.test(track?.display_name || track?.displayName || '')),
+      original: Boolean(format.is_original || /original|\u043e\u0440\u0438\u0433\u0438\u043d\u0430\u043b/i.test(track?.display_name || track?.displayName || '')),
       defaultAudio: Boolean(track?.audio_is_default || track?.audioIsDefault),
       descriptive: Boolean(format.is_descriptive), drc: Boolean(format.is_drc || format.isDrc),
       hdr: /HDR|HLG|PQ|2084|b67/i.test(`${format.quality_label || format.qualityLabel || ''} ${color.transfer_characteristics || color.transferCharacteristics || ''}`),
@@ -320,14 +321,14 @@
     const host = url.hostname;
     if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443') ||
         !(host === 'youtube.com' || host === 'www.youtube.com' || host === 'youtubei.googleapis.com' || host === 'googlevideo.com' || host.endsWith('.googlevideo.com'))) {
-      throw new Error('Ссылка ведёт за пределы YouTube. Запрос остановлен.');
+      throw new Error('This link leads outside YouTube. Request blocked.');
     }
     return url;
   }
 
   function assertDependencyUrl(value) {
     const url = new URL(value);
-    if (!dependencyUrls.has(url.href.replace(/%40/gi, '@'))) throw new Error('Неизвестный адрес библиотеки.');
+    if (!dependencyUrls.has(url.href.replace(/%40/gi, '@'))) throw new Error('Unknown library URL.');
     return url;
   }
 
@@ -342,7 +343,7 @@
     return headers;
   }
 
-  function abortError() { return new DOMException('Загрузка отменена', 'AbortError'); }
+  function abortError() { return new DOMException('Download cancelled', 'AbortError'); }
   function checkAbort(signal) { if (signal?.aborted) throw abortError(); }
 
   function gmRequest(url, { method = 'GET', headers = {}, data, signal, timeout = 60000, dependency = false, anonymous, cookie, maxBytes = Infinity } = {}) {
@@ -364,7 +365,7 @@
           url: target.href, method, headers, data, timeout, responseType: 'arraybuffer',
           anonymous: anonymous ?? !['youtube.com', 'www.youtube.com'].includes(target.hostname), cookie,
           onprogress: event => {
-            if (event.loaded > maxBytes) { finish(new Error('Сервер не поддержал ограниченный запрос диапазона.')); request?.abort(); }
+            if (event.loaded > maxBytes) { finish(new Error('The server did not honor the byte range limit.')); request?.abort(); }
           },
           onload: result => {
             try {
@@ -372,8 +373,8 @@
               finish(null, { status: result.status, headers: parseHeaders(result.responseHeaders), bytes: new Uint8Array(result.response || new ArrayBuffer(0)), finalUrl: result.finalUrl || target.href });
             } catch (error) { finish(error); }
           },
-          onerror: () => finish(new Error('Сетевая ошибка. Проверьте доступ к YouTube и разрешение запросов в менеджере скриптов.')),
-          ontimeout: () => finish(new Error('YouTube слишком долго не отвечает. Повторите загрузку.')),
+          onerror: () => finish(new Error('Network error. Check YouTube access and your userscript manager’s request permissions.')),
+          ontimeout: () => finish(new Error('YouTube timed out. Try downloading again.')),
           onabort: () => finish(abortError()),
         });
         if (signal?.aborted) cancel();
@@ -492,7 +493,7 @@
     if (!policy) {
       policy = factory.createPolicy(`youtube-lick-libraries-${INSTANCE}`, {
         createScript(value) {
-          if (!executableBodies.has(value)) throw new TypeError('Неизвестный код библиотеки.');
+          if (!executableBodies.has(value)) throw new TypeError('Unknown library code.');
           return value;
         },
       });
@@ -515,12 +516,12 @@
   function loadModule(source) {
     const offset = source.lastIndexOf('\nexport {');
     const prefix = offset >= 0 ? offset + 1 : source.startsWith('export {') ? 0 : -1;
-    if (prefix < 0) throw new Error('Изменился формат библиотеки YouTube.js. Требуется обновление скрипта.');
+    if (prefix < 0) throw new Error('The YouTube.js format has changed. Update the script.');
     const match = /^export\s*\{([^}]+)\}\s*;?/.exec(source.slice(prefix));
-    if (!match) throw new Error('Не удалось прочитать библиотеку YouTube.js.');
+    if (!match) throw new Error('Could not read YouTube.js.');
     const fields = match[1].split(',').map(part => part.trim()).filter(Boolean).map(part => {
       const names = /^([\w$]+)(?:\s+as\s+([\w$]+))?$/.exec(part);
-      if (!names) throw new Error('Неизвестный экспорт YouTube.js.');
+      if (!names) throw new Error('Unknown YouTube.js export.');
       return `${JSON.stringify(names[2] || names[1])}:${names[1]}`;
     });
     const executable = source.slice(0, prefix) + source.slice(prefix + match[0].length);
@@ -528,11 +529,11 @@
   }
 
   function solverBody(data, environment = {}) {
-    if (typeof data?.output !== 'string') throw new Error('Обработчик подписи получил неверный исходный код.');
+    if (typeof data?.output !== 'string') throw new Error('The signature handler received invalid source code.');
     const names = Object.keys(environment);
-    if (names.some(name => !/^[A-Za-z_$][\w$]*$/.test(name))) throw new Error('Неверное имя аргумента обработчика подписи.');
+    if (names.some(name => !/^[A-Za-z_$][\w$]*$/.test(name))) throw new Error('Invalid signature handler argument name.');
     const values = names.map(name => environment[name]);
-    if (values.some(value => value !== null && !['undefined', 'string', 'number', 'boolean'].includes(typeof value))) throw new Error('Неверное значение аргумента обработчика подписи.');
+    if (values.some(value => value !== null && !['undefined', 'string', 'number', 'boolean'].includes(typeof value))) throw new Error('Invalid signature handler argument value.');
     return `try{const value=(function(${names.join(',')}){\n${data.output}\n})(...${JSON.stringify(values)});return JSON.stringify({ok:true,value})}catch(e){return JSON.stringify({ok:false,error:String(e.message||e),errorName:String(e.name||'Error'),errorStack:String(e.stack||'')})}`;
   }
 
@@ -576,7 +577,7 @@
           if (!policy) {
             policy = factory.createPolicy(`youtube-lick-worker-${INSTANCE}`, {
               createScriptURL(value) {
-                if (!workerUrls.has(value)) throw new TypeError('Разрешены только собственные URL обработчика подписи.');
+                if (!workerUrls.has(value)) throw new TypeError('Only locally generated signature worker URLs are allowed.');
                 return value;
               },
             });
@@ -592,12 +593,12 @@
         };
         worker.onerror = event => {
           event.preventDefault();
-          const error = new Error(`Не удалось запустить Worker подписи: ${redact(event.message) || 'браузер заблокировал загрузку или разбор скрипта'}`);
+          const error = new Error(`Could not start the signature worker: ${redact(event.message) || 'the browser blocked script loading or parsing'}`);
           error.code = 'SIGNATURE_WORKER_START';
           error.solver = { mode: 'worker', phase: 'load-or-parse', line: event.lineno || null, column: event.colno || null };
           finish(error);
         };
-        timer = setTimeout(() => finish(new Error('Обработка подписи YouTube превысила 15 секунд.')), 15000);
+        timer = setTimeout(() => finish(new Error('YouTube signature processing exceeded 15 seconds.')), 15000);
         signal?.addEventListener('abort', cancel, { once: true });
       } catch (error) {
         const failure = new Error(redact(error.message || error), { cause: error });
@@ -623,7 +624,7 @@
       let policy;
       if (scope.trustedTypes?.createPolicy) {
         policy = scope.trustedTypes.createPolicy(`youtube-lick-solver-${INSTANCE}`, {
-          createScript(value) { if (value !== body && value !== expression) throw new TypeError('Неизвестный код обработчика подписи.'); return value; },
+          createScript(value) { if (value !== body && value !== expression) throw new TypeError('Unknown signature handler code.'); return value; },
         });
         executable = policy.createScript(body);
       }
@@ -649,7 +650,7 @@
       checkAbort(signal);
       if (error.code !== 'SIGNATURE_WORKER_START') { stats.status = 'failed'; stats.error = redact(error.message); throw error; }
       stats.mode = 'iframe'; stats.workerError = redact(error.message); stats.workerFailure = error.solver || null;
-      if (job && !job.notes.includes('Worker запрещён страницей; подпись вычисляется в служебном iframe.')) job.notes.push('Worker запрещён страницей; подпись вычисляется в служебном iframe.');
+      if (job && !job.notes.includes('The page blocked the worker. Computing the signature in a helper iframe.')) job.notes.push('The page blocked the worker. Computing the signature in a helper iframe.');
       try { const result = await decipherInFrame(data, signal, environment); stats.status = 'ok'; return result; }
       catch (failure) {
         stats.status = 'failed'; stats.error = redact(failure.message);
@@ -660,9 +661,9 @@
   }
 
   function parseWorkerReply(serialized) {
-    if (typeof serialized !== 'string') throw new Error('Worker вернул неподдерживаемый ответ.');
+    if (typeof serialized !== 'string') throw new Error('The worker returned an unsupported response.');
     const reply = JSON.parse(serialized);
-    if (!reply || typeof reply.ok !== 'boolean') throw new Error('Worker вернул неверный формат ответа.');
+    if (!reply || typeof reply.ok !== 'boolean') throw new Error('The worker returned a malformed response.');
     return reply;
   }
 
@@ -676,7 +677,7 @@
     const evaluate = source => {
       const result = name === 'media' ? loadMediaModule(source) : loadModule(source);
       if (name === 'media' ? !result?.Input || !result?.Mp4OutputFormat || !result?.MkvOutputFormat : !result?.Innertube || !result?.Platform) {
-        throw new Error('Сборка библиотеки не содержит нужных функций.');
+        throw new Error('The library build lacks the required functions.');
       }
       return result;
     };
@@ -687,7 +688,7 @@
         debug.dependencies[name] = 'cached';
         return result;
       }
-    } catch (error) { log('warn', `Не удалось прочитать кэш ${name}`, { message: error.message }); }
+    } catch (error) { log('warn', `Could not read the cache for ${name}`, { message: error.message }); }
     let failure;
     for (const base of ['https://cdn.jsdelivr.net/npm/', 'https://unpkg.com/']) {
       checkAbort(signal);
@@ -705,7 +706,7 @@
       } catch (error) { checkAbort(signal); failure = error; }
     }
     debug.dependencies[name] = 'failed';
-    throw new Error(`Не удалось загрузить ${name === 'media' ? 'Mediabunny' : 'YouTube.js'}: ${failure?.message}. Проверьте разрешение запросов к CDN в Tampermonkey.`, { cause: failure });
+    throw new Error(`Could not load ${name === 'media' ? 'Mediabunny' : 'YouTube.js'}: ${failure?.message}. Check CDN permissions in Tampermonkey.`, { cause: failure });
   }
 
   async function getLibraries(signal) {
@@ -761,7 +762,7 @@
   }
 
   function fetchInPage(url, options = {}) {
-    if (new URL(url).origin !== PAGE.location.origin) throw new Error('Запрос плеера должен оставаться в контексте текущей вкладки.');
+    if (new URL(url).origin !== PAGE.location.origin) throw new Error('Player requests must stay within the current tab’s origin.');
     // Keep RequestInit and its headers in the native page realm. Passing a
     // userscript dictionary to a page constructor can fail at Firefox's Xrays.
     const init = new PAGE.Object();
@@ -790,14 +791,14 @@
       const hash = [...digest].map(value => value.toString(16).padStart(2, '0')).join('');
       authorizations.push(`${scheme} ${timestamp}_${hash}${userSessionId ? '_u' : ''}`);
     }
-    if (!authorizations.length) throw new Error('Не найдены доступные cookies авторизации текущей вкладки.');
+    if (!authorizations.length) throw new Error('No authentication cookies are available in this tab.');
     return authorizations.join(' ');
   }
 
   async function collectFormats(job, response = pageResponse(job.id)) {
     const signal = job.controller.signal;
     setStage(job, 'libraries');
-    if (!libraries) updateJob(job, 'Загрузка библиотек', 'Первый запуск может занять несколько секунд');
+    if (!libraries) updateJob(job, 'Loading libraries', 'The first run may take a few seconds');
     const { youtube, media } = await getLibraries(signal);
     setStage(job, 'youtube-session');
     youtube.Platform.shim.eval = (data, environment) => decipher(data, signal, environment, job);
@@ -814,7 +815,7 @@
         on_behalf_of_user: account.pageId || undefined,
         generate_session_locally: true, retrieve_innertube_config: false,
         visitor_data: session.visitorData || undefined, user_agent: navigator.userAgent,
-        player_id: playerId, lang: session.language || 'ru', location: session.region || undefined, enable_session_cache: false,
+        player_id: playerId, lang: session.language || 'en', location: session.region || undefined, enable_session_cache: false,
       });
     } catch (error) { checkAbort(signal); recordAttempt(job, { step: 'youtube-session' }, error); }
     checkAbort(signal);
@@ -822,18 +823,18 @@
     job.sources = [];
     const addRaw = response => {
       if (!response || response.videoDetails?.videoId !== job.id) return;
-      if (response.videoDetails?.isLive) throw new Error('Текущие прямые эфиры пока не поддерживаются. Дождитесь завершения трансляции.');
+      if (response.videoDetails?.isLive) throw new Error('Live streams are unsupported. Wait for the broadcast to end.');
       job.title = response.videoDetails?.title || job.title;
       updateSourceMetadata(job, response);
       job.duration = number(response.videoDetails?.lengthSeconds) || job.duration;
       const data = response.streamingData;
       const rawFormats = [...(data?.adaptiveFormats || []), ...(data?.formats || [])];
-      job.sources.push({ source: 'страница', status: response.playabilityStatus?.status || 'unknown', reason: redact(response.playabilityStatus?.reason), formats: rawFormats.length, linked: rawFormats.filter(sourceUrl).length, hls: Boolean(data?.hlsManifestUrl), sabr: Boolean(data?.serverAbrStreamingUrl) });
-      if (data?.hlsManifestUrl) manifests.set(data.hlsManifestUrl, { url: data.hlsManifestUrl, source: 'страница', headers: mediaHeaders('страница') });
+      job.sources.push({ source: 'page', status: response.playabilityStatus?.status || 'unknown', reason: redact(response.playabilityStatus?.reason), formats: rawFormats.length, linked: rawFormats.filter(sourceUrl).length, hls: Boolean(data?.hlsManifestUrl), sabr: Boolean(data?.serverAbrStreamingUrl) });
+      if (data?.hlsManifestUrl) manifests.set(data.hlsManifestUrl, { url: data.hlsManifestUrl, source: 'page', headers: mediaHeaders('page') });
       for (const raw of rawFormats) {
-        catalog.push(normalize(raw, null, 'страница'));
+        catalog.push(normalize(raw, null, 'page'));
         if (!raw.url && !raw.signatureCipher && !raw.cipher) continue;
-        formats.push(normalize(raw, () => resolveFormatUrl(raw, api?.session?.player, 'страница'), 'страница'));
+        formats.push(normalize(raw, () => resolveFormatUrl(raw, api?.session?.player, 'page'), 'page'));
       }
     };
     addRaw(response);
@@ -849,7 +850,7 @@
       }
       const info = result.value;
       if (info.basic_info?.id && info.basic_info.id !== job.id) continue;
-      if (info.basic_info?.is_live) throw new Error('Текущие прямые эфиры пока не поддерживаются.');
+      if (info.basic_info?.is_live) throw new Error('Live streams are unsupported.');
       job.title = info.basic_info?.title || job.title;
       updateSourceMetadata(job, info);
       job.duration = number(info.basic_info?.duration) || job.duration;
@@ -868,15 +869,15 @@
     if (bestAdvertised) {
       job.expectedVideo = { height: bestAdvertised.height, width: bestAdvertised.width, fps: bestAdvertised.fps, hdr: bestAdvertised.hdr };
     }
-    log('info', 'Ответы источников', job.sources);
+    log('info', 'Source responses', job.sources);
     if (!formats.length && !manifests.size) {
       const summary = job.sources.map(item => `${item.source}: ${item.status}${item.sabr ? ', SABR' : ''}${item.reason ? ', ' + item.reason : ''}`).join('; ');
-      throw new Error(`YouTube не выдал ссылок на потоки. ${summary || problems[0] || redact(job.lastSourceError?.message)}`);
+      throw new Error(`YouTube returned no stream URLs. ${summary || problems[0] || redact(job.lastSourceError?.message)}`);
     }
     return { formats, manifests: [...manifests.values()], media };
   }
 
-  function httpError(status) { const error = new Error(`YouTube вернул HTTP ${status}.`); error.status = status; return error; }
+  function httpError(status) { const error = new Error(`YouTube returned HTTP ${status}.`); error.status = status; return error; }
 
   async function probeStream(url, format, job) {
     const signal = job.controller.signal;
@@ -887,7 +888,7 @@
     target.searchParams.delete('range');
     const response = await gmRequest(target.href, { headers, signal, anonymous: true, maxBytes: 64 * 1024 });
     if (![200, 206].includes(response.status)) throw httpError(response.status);
-    if (response.bytes.length !== 1) throw new Error('YouTube не вернул запрошенный начальный байт потока.');
+    if (response.bytes.length !== 1) throw new Error('YouTube did not return the first byte of the stream.');
     job.probeBytes = (job.probeBytes || 0) + response.bytes.length;
     const range = /^bytes\s+0-0\/(\d+)$/i.exec(response.headers.get('content-range') || '');
     let length = number(range?.[1]) || format.length || number(target.searchParams.get('clen'));
@@ -897,7 +898,7 @@
       if (head.status !== 200) throw httpError(head.status);
       length = number(head.headers.get('content-length'));
     }
-    if (!Number.isSafeInteger(length) || length <= 0) throw new Error('Не удалось определить размер доступного потока.');
+    if (!Number.isSafeInteger(length) || length <= 0) throw new Error('Could not determine the stream size.');
     recordAttempt(job, { step: 'stream-size', source: format.source, itag: format.itag, length, contentRange: response.headers.get('content-range'), contentType: response.headers.get('content-type'), firstByte: response.bytes[0] });
     return length;
   }
@@ -913,9 +914,9 @@
         if (![200, 206].includes(response.status)) {
           throw httpError(response.status);
         }
-        if (response.bytes.byteLength !== end - start) throw new Error('YouTube вернул неполный диапазон данных. Файл не будет сохранён повреждённым.');
+        if (response.bytes.byteLength !== end - start) throw new Error('YouTube returned an incomplete byte range. The damaged file will not be saved.');
         const range = response.headers.get('content-range');
-        if (range && !range.startsWith(`bytes ${start}-${end - 1}/`)) throw new Error('YouTube вернул неверный диапазон данных.');
+        if (range && !range.startsWith(`bytes ${start}-${end - 1}/`)) throw new Error('YouTube returned an invalid byte range.');
         onBytes(response.bytes.byteLength);
         return response.bytes;
       } catch (error) {
@@ -938,13 +939,13 @@
       constructor() {
         super({
           getSize: () => format.length,
-          read() { throw new Error('Изменился адаптер чтения Mediabunny. Требуется обновление скрипта.'); },
+          read() { throw new Error('The Mediabunny reader adapter has changed. Update the script.'); },
           maxCacheSize: 16 * MiB, prefetchProfile: 'network',
           handleUnhandledError: error => { if (!job.controller.signal.aborted && job.notes.length < 5) job.notes.push(error.message); },
         });
         if (typeof this._dispatchRead !== 'function' || typeof this._orchestrator?.supplyWorkerData !== 'function'
           || typeof this._orchestrator?.signalWorkerStoppedRunning !== 'function') {
-          throw new Error('Изменился интерфейс Mediabunny. Требуется обновление скрипта.');
+          throw new Error('The Mediabunny interface has changed. Update the script.');
         }
       }
       async _runWorker(worker) {
@@ -972,20 +973,20 @@
     // selected resolution is displayed as soon as a usable track is found.
     for (const format of candidates) {
       checkAbort(signal);
-      updateJob(job, 'Проверка потоков', kind === 'video' ? `${format.height}p · ${format.source}` : `Звук · ${Math.round(format.bitrate / 1000)} кбит/с`);
+      updateJob(job, 'Checking streams', kind === 'video' ? `${format.height}p · ${format.source}` : `Audio · ${Math.round(format.bitrate / 1000)} kbps`);
       let input;
       try {
         const url = await format.resolve();
         checkAbort(signal);
         const target = assertAllowedUrl(url);
-        if (!target.hostname.endsWith('.googlevideo.com')) throw new Error('Неизвестный сервер видеопотока.');
+        if (!target.hostname.endsWith('.googlevideo.com')) throw new Error('Unknown video stream host.');
         format.length = await probeStream(target.href, format, job);
         input = new media.Input({ formats: media.ALL_FORMATS, source: rangeSource(media, format, target.href, job) });
         job.inputs.add(input);
         const track = await (kind === 'video' ? input.getPrimaryVideoTrack() : input.getPrimaryAudioTrack());
-        if (!track || !(await track.getCodec())) throw new Error('Формат потока пока не поддерживается.');
+        if (!track || !(await track.getCodec())) throw new Error('Unsupported stream format.');
         // Reading metadata alone may succeed for a stale URL. Verify a packet.
-        if (!(await new media.EncodedPacketSink(track).getFirstPacket())) throw new Error('Поток не содержит данных.');
+        if (!(await new media.EncodedPacketSink(track).getFirstPacket())) throw new Error('The stream contains no data.');
         recordAttempt(job, { step: 'stream-ready', source: format.source, itag: format.itag, kind });
         return { track, format, input };
       } catch (error) {
@@ -1042,7 +1043,7 @@
     const videoFormats = formats.filter(f => f.hasVideo && !f.blocked).sort(compareVideo);
     job.candidates = { video: videoFormats.length, audio: audioCandidates(formats).length, hls: manifests.length, blocked: formats.filter(f => f.blocked).length, unknownSize: formats.filter(f => !f.length).length };
     const direct = await openBest(videoFormats, 'video', job, media);
-    updateJob(job, 'Выбор качества', 'Сравнение доступных видео и аудиодорожек');
+    updateJob(job, 'Selecting quality', 'Comparing available video and audio tracks');
     const hls = await hlsChoices(manifests, job, media);
     let video = direct;
     for (const candidate of hls) {
@@ -1055,16 +1056,16 @@
     }
     if (!video) {
       setStage(job, 'select-video');
-      const detail = job.lastSourceError ? redact(job.lastSourceError.message) : 'Источники не выдали подходящих ссылок.';
+      const detail = job.lastSourceError ? redact(job.lastSourceError.message) : 'No source returned a usable URL.';
       const denied = (job.sources || []).filter(source => source.status === 'LOGIN_REQUIRED');
-      const sessionDetail = denied.length ? ` YouTube требует подтверждение сессии: ${denied.map(source => `${source.source}: ${source.reason || source.status}`).join('; ')}.` : '';
-      throw new Error(`Рабочий видеопоток не найден. ${detail}${sessionDetail}`, { cause: job.lastSourceError });
+      const sessionDetail = denied.length ? ` YouTube requires session verification: ${denied.map(source => `${source.source}: ${source.reason || source.status}`).join('; ')}.` : '';
+      throw new Error(`No usable video stream found. ${detail}${sessionDetail}`, { cause: job.lastSourceError });
     }
     if (job.expectedVideo && descending(['height', 'width', 'fps', 'hdr'])(video.format, job.expectedVideo) > 0) {
       setStage(job, 'quality-unavailable');
       const denied = (job.sources || []).filter(source => source.status === 'LOGIN_REQUIRED').map(source => source.source);
-      const reason = denied.length ? ` YouTube отклонил сессию для ${denied.join(', ')}.` : '';
-      throw new Error(`YouTube указывает качество ${job.expectedVideo.height}p, но скачать удалось бы только ${video.format.height}p.${reason} Пониженное качество автоматически не сохраняется.`, { cause: job.lastSourceError });
+      const reason = denied.length ? ` YouTube rejected the session for ${denied.join(', ')}.` : '';
+      throw new Error(`YouTube lists ${job.expectedVideo.height}p, but only ${video.format.height}p is available for download.${reason} Lower quality will not be saved automatically.`, { cause: job.lastSourceError });
     }
     const audio = await openBest(audioCandidates(formats), 'audio', job, media);
     let audioTrack = audio?.track;
@@ -1077,15 +1078,15 @@
         if (audioTrack) break;
       }
     }
-    if (!audioTrack) throw new Error('Не найдена доступная аудиодорожка. Видео без звука сохраняться не будет.');
+    if (!audioTrack) throw new Error('No audio track is available. The video will not be saved without sound.');
     const audioCodec = await audioTrack.getCodec();
-    if (!audioCodec) throw new Error('Кодек звука пока не поддерживается.');
+    if (!audioCodec) throw new Error('Unsupported audio codec.');
     job.quality = `${video.format.height}p${video.format.fps > 30 ? Math.round(video.format.fps) : ''}${video.format.hdr ? ' HDR' : ''} · ${audioCodec.toUpperCase()}`;
     job.selectedTracks = {
       video: { source: video.format.source, itag: video.format.itag, height: video.format.height, fps: video.format.fps },
       audio: { source: audio?.format.source || video.format.source, itag: audio?.format.itag || null, codec: audioCodec },
     };
-    log('info', 'Выбраны дорожки', job.selectedTracks);
+    log('info', 'Selected tracks', job.selectedTracks);
     job.estimate = video.format.length && audio?.format.length ? video.format.length + audio.format.length : 0;
     const needed = new Set([video.input, audio?.input, audioTrack.input]);
     for (const input of job.inputs) if (!needed.has(input)) { input.dispose(); job.inputs.delete(input); }
@@ -1103,7 +1104,7 @@
     // Explicit false also avoids BufferTarget's in-memory fast-start buffering.
     let format = new media.Mp4OutputFormat({ fastStart: false, metadataFormat: 'udta' });
     if (!supportsTracks(format)) format = new media.MkvOutputFormat();
-    if (!supportsTracks(format)) throw new Error(`Не поддерживается сохранение выбранных дорожек: ${videoCodec} + ${audioCodec}.`);
+    if (!supportsTracks(format)) throw new Error(`Cannot save the selected tracks: ${videoCodec} + ${audioCodec}.`);
     job.container = format.fileExtension.slice(1);
     job.mimeType = format.mimeType;
     job.name = filename(job.title, job.id, job.container);
@@ -1132,7 +1133,7 @@
           end = Math.max(end, packet.timestamp + packet.duration);
           packet = await sink.getNextPacket(packet);
         }
-        if (bytes) ranked.push({ track, channels, language, bitrate: bytes * 8 / Math.max(0.001, end - start), original: /original|оригинал/i.test(name || ''), primary: Boolean(disposition.primary) });
+        if (bytes) ranked.push({ track, channels, language, bitrate: bytes * 8 / Math.max(0.001, end - start), original: /original|\u043e\u0440\u0438\u0433\u0438\u043d\u0430\u043b/i.test(name || ''), primary: Boolean(disposition.primary) });
       } catch (error) { checkAbort(job.controller.signal); job.notes.push(error.message); }
     }
     const preferred = ranked.find(item => item.original) || ranked.find(item => item.primary) || ranked[0];
@@ -1141,7 +1142,7 @@
 
   function createFileTarget(media, nativeFile, job) {
     const stats = job.storageStats = { backend: 'opfs', adapter: 'binary-target', writes: 0, writtenBytes: 0, fileSize: 0, closed: false, aborted: false, operation: 'created', bufferedBytes: 0, pendingWrites: 0 };
-    if (typeof media.Target !== 'function') throw new Error('Mediabunny не экспортирует базовый Target для записи файла.');
+    if (typeof media.Target !== 'function') throw new Error('Mediabunny does not export the base Target class for file output.');
     let abortPromise = null;
     const abortNative = () => {
       if (stats.closed || stats.aborted) return Promise.resolve();
@@ -1149,7 +1150,7 @@
     };
     const fileError = (operation, error) => {
       stats.operation = operation; stats.error = redact(error.message || error);
-      const failure = new Error(`Не удалось ${operation === 'close' ? 'закрыть' : 'записать'} временный файл: ${stats.error}`, { cause: error });
+      const failure = new Error(`Could not ${operation === 'close' ? 'close' : 'write to'} temporary file: ${stats.error}`, { cause: error });
       failure.name = error.name || 'Error';
       return failure;
     };
@@ -1166,7 +1167,7 @@
         if (this.stopped) throw abortError();
         if (this.writeError) throw this.writeError;
         checkAbort(job.controller.signal);
-        if (!ArrayBuffer.isView(data) || !Number.isSafeInteger(position) || position < 0) throw new TypeError('Некорректные бинарные данные или позиция файла.');
+        if (!ArrayBuffer.isView(data) || !Number.isSafeInteger(position) || position < 0) throw new TypeError('Invalid binary data or file position.');
         const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
         let offset = 0;
         while (offset < bytes.byteLength) {
@@ -1230,11 +1231,11 @@
     let directory, handle, entry, writable;
     let setupStep = 'availability';
     try {
-      if (!navigator.storage?.getDirectory) throw new Error('OPFS недоступно');
+      if (!navigator.storage?.getDirectory) throw new Error('OPFS unavailable');
       setupStep = 'estimate';
       const estimate = await navigator.storage.estimate();
       if (job.estimate && estimate.quota && estimate.quota - estimate.usage < job.estimate * 1.1) {
-        throw new DOMException('Недостаточно места во временном хранилище браузера.', 'QuotaExceededError');
+        throw new DOMException('Insufficient temporary browser storage.', 'QuotaExceededError');
       }
       setupStep = 'root-directory';
       const root = await navigator.storage.getDirectory();
@@ -1252,7 +1253,7 @@
       return {
         target: fileTarget.target,
         blob: async () => {
-          if (!fileTarget.stats.closed) throw new Error('Временный файл ещё не закрыт для сохранения.');
+          if (!fileTarget.stats.closed) throw new Error('The temporary file must be closed before saving.');
           const file = await handle.getFile();
           return file.slice(0, file.size, job.mimeType || 'video/x-matroska');
         },
@@ -1262,24 +1263,24 @@
       const setupFailure = { step: setupStep, name: error.name || 'Error', message: redact(error.message || error), stack: redact(error.stack) };
       job.storageStats ||= { backend: 'opfs', writes: 0, writtenBytes: 0, fileSize: 0 };
       job.storageStats.setupFailure = setupFailure;
-      log('warn', 'Не удалось подготовить файловую запись', setupFailure);
+      log('warn', 'Could not initialize file output', setupFailure);
       if (writable) { try { await writable.abort(); } catch (_) { /* Already closed or aborted. */ } }
       if (directory && entry) await directory.removeEntry(entry).catch(() => {});
       checkAbort(signal);
       if (error.name === 'QuotaExceededError') throw error;
       if (job.estimate > MEMORY_LIMIT * 0.85) {
-        throw new Error(`Не удалось подготовить запись файла (${setupStep}): ${setupFailure.name}: ${setupFailure.message}`, { cause: error });
+        throw new Error(`Could not initialize file output (${setupStep}): ${setupFailure.name}: ${setupFailure.message}`, { cause: error });
       }
-      job.notes.push(`Файл собирается в памяти (до 512 МиБ). Причина резервного режима: ${setupFailure.message}`);
+      job.notes.push(`Assembling the file in memory (up to 512 MiB). Fallback reason: ${setupFailure.message}`);
       job.storageStats = { backend: 'memory', writtenBytes: 0, fileSize: 0, setupFailure };
       const target = new media.BufferTarget();
       const originalWrite = target._write.bind(target);
       target._write = (data, position) => {
-        if (position + data.byteLength > MEMORY_LIMIT) throw new Error('Достигнут предел сборки в памяти: 512 МиБ.');
+        if (position + data.byteLength > MEMORY_LIMIT) throw new Error('In-memory assembly limit reached (512 MiB).');
         return originalWrite(data, position);
       };
       target.onwrite = (start, end) => {
-        if (end > MEMORY_LIMIT) throw new Error('Достигнут предел сборки в памяти: 512 МиБ.');
+        if (end > MEMORY_LIMIT) throw new Error('In-memory assembly limit reached (512 MiB).');
         job.storageStats.writtenBytes += end - start; job.storageStats.fileSize = Math.max(job.storageStats.fileSize, end);
       };
       return { target, blob: async () => new Blob([target.buffer], { type: job.mimeType || 'video/x-matroska' }), cleanup: async () => {} };
@@ -1297,10 +1298,10 @@
     const language = await tracks.audio.getLanguageCode();
     output.addAudioTrack(audioSource, language ? { languageCode: language } : {});
     const configs = await Promise.all([tracks.video.getDecoderConfig(), tracks.audio.getDecoderConfig()]);
-    if (!configs[0] || !configs[1]) throw new Error('Не удалось прочитать параметры исходных потоков.');
+    if (!configs[0] || !configs[1]) throw new Error('Could not read the source stream settings.');
     const streams = [tracks.video, tracks.audio].map(track => new media.EncodedPacketSink(track));
     const packets = await Promise.all(streams.map(sink => sink.getFirstPacket()));
-    if (packets.some(packet => !packet)) throw new Error('Один из потоков пуст.');
+    if (packets.some(packet => !packet)) throw new Error('One of the streams is empty.');
     const sources = [videoSource, audioSource];
     const first = [true, true], timestamps = [0, 0], counts = [0, 0];
     await output.start();
@@ -1321,25 +1322,25 @@
       if (now - lastPaint > 150) {
         const duration = job.duration || Math.max(...timestamps, 1);
         job.progress = Math.min(99, Math.floor(Math.min(...timestamps) / duration * 100));
-        updateJob(job, `Скачивание · ${job.progress}%`, `${job.quality} · ${humanBytes(job.received)}`);
+        updateJob(job, `Downloading · ${job.progress}%`, `${job.quality} · ${humanBytes(job.received)}`);
         lastPaint = now;
         // Give Firefox a chance to paint and process the cancel button.
         await new Promise(resolve => setTimeout(resolve, 0));
       }
     }
-    if (counts.some(count => count === 0)) throw new Error('Не удалось получить видео и звук целиком.');
+    if (counts.some(count => count === 0)) throw new Error('Could not retrieve the complete video and audio.');
     const expected = job.duration;
     if (expected > 10 && timestamps.some(end => end < expected - Math.max(3, Math.min(10, expected * 0.001)))) {
-      throw new Error('Один из потоков завершился раньше конца ролика. Неполный файл не будет предложен для сохранения.');
+      throw new Error('A stream ended before the video finished. The incomplete file will not be offered for saving.');
     }
-    updateJob(job, 'Завершение файла', job.quality);
+    updateJob(job, 'Finalizing file', job.quality);
     setStage(job, 'finalize-file');
     await output.finalize();
   }
 
   function humanBytes(value) {
-    if (value >= 1024 * MiB) return `${(value / (1024 * MiB)).toFixed(2)} ГиБ`;
-    return `${(value / MiB).toFixed(1)} МиБ`;
+    if (value >= 1024 * MiB) return `${(value / (1024 * MiB)).toFixed(2)} GiB`;
+    return `${(value / MiB).toFixed(1)} MiB`;
   }
 
   function element(tag, text, className) {
@@ -1562,7 +1563,7 @@
     const root = host.attachShadow({ mode: 'open' });
     const style = element('style'); style.textContent = theme;
     panel = element('div', '', 'panel');
-    panel.setAttribute('aria-label', 'Загрузки youtube-lick');
+    panel.setAttribute('aria-label', 'youtube-lick downloads');
     root.append(style, panel);
     document.documentElement.append(host);
     for (const event of ['fullscreenchange', 'webkitfullscreenchange', 'mozfullscreenchange', 'yt-navigate-finish']) {
@@ -1578,10 +1579,10 @@
   function createCard(job) {
     const card = element('section', '', 'card');
     const header = element('div', '', 'heading');
-    const status = element('span', 'Подготовка');
+    const status = element('span', 'Preparing');
     status.setAttribute('role', 'status');
     const close = element('button', '×', 'close');
-    close.type = 'button'; close.title = 'Закрыть и очистить временный файл';
+    close.type = 'button'; close.title = 'Close and delete temporary file';
     close.setAttribute('aria-label', close.title);
     close.onclick = () => {
       if (job.saveState === 'saving' || job.saveState === 'handed-off') {
@@ -1599,7 +1600,7 @@
     const detail = element('div', '', 'detail');
     const progress = element('progress'); progress.max = 100;
     const actions = element('div', '', 'actions');
-    const cancel = element('button', 'Отмена', 'action');
+    const cancel = element('button', 'Cancel', 'action');
     cancel.type = 'button'; cancel.onclick = () => job.controller.abort();
     actions.append(cancel);
     card.append(header, title, detail, progress, actions);
@@ -1658,11 +1659,11 @@
     job.ui.actions.append(link);
     try { link.click(); } finally { link.remove(); }
     job.saveState = 'handed-off';
-    job.ui.close.title = 'Скрыть'; job.ui.close.setAttribute('aria-label', 'Скрыть');
-    job.saveLink.textContent = 'Скачать ещё раз';
+    job.ui.close.title = 'Hide'; job.ui.close.setAttribute('aria-label', 'Hide');
+    job.saveLink.textContent = 'Download again';
     job.ui.actions.replaceChildren(job.saveLink);
     setStage(job, 'browser-handoff');
-    updateJob(job, 'Передано браузеру', 'Состояние сохранения — в загрузках браузера');
+    updateJob(job, 'Sent to browser', 'Check your browser downloads for the save status');
     // An anchor cannot report completion. Retain its URL, OPFS file and lease
     // until pagehide; hiding a card is not permission to delete its backing file.
     scheduleCardDismissal(job);
@@ -1681,9 +1682,9 @@
     job.saveCancelled = false;
     job.saveState = 'saving';
     setStage(job, 'save-file');
-    updateJob(job, 'Сохранение файла', `${job.quality} · ${humanBytes(job.fileSize)}`);
-    job.ui.close.title = 'Скрыть'; job.ui.close.setAttribute('aria-label', 'Скрыть');
-    const cancel = element('button', 'Отмена', 'action'); cancel.type = 'button';
+    updateJob(job, 'Saving file', `${job.quality} · ${humanBytes(job.fileSize)}`);
+    job.ui.close.title = 'Hide'; job.ui.close.setAttribute('aria-label', 'Hide');
+    const cancel = element('button', 'Cancel', 'action'); cancel.type = 'button';
     cancel.onclick = () => { job.saveCancelled = true; job.saveHandle?.abort(); };
     job.ui.actions.replaceChildren(cancel);
     const current = () => job.saveAttempt === attempt;
@@ -1696,11 +1697,11 @@
       }
       // A failure may be a user cancellation. Never silently start a duplicate.
       job.saveState = 'failed'; job.useAnchorSave = true;
-      job.ui.close.title = 'Закрыть и очистить временный файл'; job.ui.close.setAttribute('aria-label', job.ui.close.title);
+      job.ui.close.title = 'Close and delete temporary file'; job.ui.close.setAttribute('aria-label', job.ui.close.title);
       setStage(job, 'save-file-failed');
-      updateJob(job, job.saveCancelled ? 'Сохранение отменено' : 'Не удалось сохранить', 'Готовый файл сохранён во временном хранилище. Можно повторить.');
+      updateJob(job, job.saveCancelled ? 'Save cancelled' : 'Save failed', 'The completed file is in temporary storage. You can try again.');
       job.ui.actions.replaceChildren(job.saveLink);
-      log('warn', 'Сохранение файла не подтверждено', { code });
+      log('warn', 'File save not confirmed', { code });
     };
     try {
       const handle = GM_download({
@@ -1709,10 +1710,10 @@
           if (!current()) return;
           job.saveAttempt = null; job.saveHandle = null; job.saveState = 'saved';
           setStage(job, 'saved');
-          updateJob(job, 'Сохранено', `${job.quality} · ${humanBytes(job.fileSize)}`);
+          updateJob(job, 'Saved', `${job.quality} · ${humanBytes(job.fileSize)}`);
           job.ui.actions.replaceChildren();
           if (liveJobs.get(job.id) === job) liveJobs.delete(job.id);
-          void disposeArtifact(job).catch(error => log('warn', 'Не удалось очистить временный файл', { message: redact(error.message) }));
+          void disposeArtifact(job).catch(error => log('warn', 'Could not delete temporary file', { message: redact(error.message) }));
           scheduleCardDismissal(job); renderButton();
         },
         onerror: failed, ontimeout: () => failed({ error: 'timeout' }),
@@ -1730,7 +1731,7 @@
     setStage(job, 'ready-to-save');
     job.objectUrl = URL.createObjectURL(blob); job.fileSize = blob.size;
     artifacts.add(job);
-    const link = element('a', `Сохранить .${job.container || 'mkv'}`, 'action primary');
+    const link = element('a', `Save .${job.container || 'mkv'}`, 'action primary');
     link.href = job.objectUrl; link.download = job.name;
     link.onclick = event => { event.preventDefault(); job.saveCancelled = false; saveReadyFile(job); };
     job.saveLink = link;
@@ -1753,12 +1754,12 @@
     liveJobs.set(id, job); activeJob = job; createCard(job); renderButton();
     try {
       job.releaseStorageLease = await storageLease(job.controller.signal);
-      updateJob(job, 'Получение потоков', 'Подбираем лучшее доступное видео и звук');
+      updateJob(job, 'Retrieving streams', 'Selecting the best available video and audio');
       const collected = await collectFormats(job, response || undefined);
       const tracks = await selectTracks(collected, job);
       checkAbort(job.controller.signal);
       const format = await chooseOutputFormat(collected.media, tracks, job);
-      updateJob(job, 'Подготовка файла', `${job.quality} · ${job.container.toUpperCase()}`);
+      updateJob(job, 'Preparing file', `${job.quality} · ${job.container.toUpperCase()}`);
       job.storage = await outputStorage(collected.media, job);
       job.output = new collected.media.Output({ format, target: job.storage.target });
       job.output.setMetadataTags(fileMetadata(job));
@@ -1777,7 +1778,7 @@
       if (!cancelled) {
         debug.lastFailure = failureDetails(error, job);
         debug.lastError = debug.lastFailure.message;
-        log('warn', 'Загрузка завершилась с ошибкой', debug.lastFailure);
+        log('warn', 'Download failed', debug.lastFailure);
       }
       // Abort pending GM requests and dispose readers before closing the output.
       job.controller.abort();
@@ -1787,8 +1788,8 @@
       await disposeArtifact(job);
       job.ui.progress.hidden = true;
       job.ui.status.classList.toggle('error', !cancelled);
-      updateJob(job, cancelled ? 'Отменено' : 'Не удалось скачать', cancelled ? 'Временные данные очищены' : String(error.message || error).slice(0, 700));
-      const retry = element('button', 'Повторить', 'action');
+      updateJob(job, cancelled ? 'Cancelled' : 'Download failed', cancelled ? 'Temporary data cleared' : String(error.message || error).slice(0, 700));
+      const retry = element('button', 'Retry', 'action');
       retry.type = 'button'; retry.onclick = () => { void startDownload(job.id); };
       job.ui.actions.replaceChildren(retry);
     } finally {
@@ -1804,10 +1805,10 @@
     const id = videoId();
     const job = id && liveJobs.get(id);
     const busy = Boolean(activeJob?.id === id || job?.saveState === 'saving');
-    const label = job?.saveState === 'saving' ? 'Сохранение…' : job?.objectUrl && job.saveState !== 'handed-off' ? 'Сохранить' : busy ? job.progress == null ? 'Подготовка…' : `${job.progress}%` : 'Скачать';
+    const label = job?.saveState === 'saving' ? 'Saving…' : job?.objectUrl && job.saveState !== 'handed-off' ? 'Save' : busy ? job.progress == null ? 'Preparing…' : `${job.progress}%` : 'Download';
     if (buttonLabel.textContent !== label) buttonLabel.textContent = label;
     if (downloadButton.dataset.busy !== String(busy)) downloadButton.dataset.busy = String(busy);
-    const description = job?.quality || 'Лучшее доступное видео и звук · без перекодирования';
+    const description = job?.quality || 'Best available video and audio · no re-encoding';
     downloadButton.title = buttonHost.hasAttribute('data-yl-shorts') ? `${label} · ${description}` : description;
     downloadButton.setAttribute('aria-label', `${label}: ${description}`);
   }
@@ -1829,7 +1830,7 @@
   function likeByLabel(scope) {
     return [...scope.querySelectorAll('button[aria-label], [role="button"][aria-label]')].find(node => {
       const label = node.getAttribute('aria-label') || '';
-      return visible(node) && !/dislike|не\s+нрав|не\s+понрав/i.test(label) && /\blike\b|\bunlike\b|нравится|понравивш/i.test(label);
+      return visible(node) && !/dislike|\u043d\u0435\s+\u043d\u0440\u0430\u0432|\u043d\u0435\s+\u043f\u043e\u043d\u0440\u0430\u0432/i.test(label) && /\blike\b|\bunlike\b|\u043d\u0440\u0430\u0432\u0438\u0442\u0441\u044f|\u043f\u043e\u043d\u0440\u0430\u0432\u0438\u0432\u0448/i.test(label);
     });
   }
 
@@ -1891,27 +1892,27 @@
   function showDiagnostics() {
     const card = element('section', '', 'card');
     const heading = element('div', '', 'heading');
-    const title = element('span', `youtube-lick ${VERSION} · диагностика`);
+    const title = element('span', `youtube-lick ${VERSION} · Diagnostics`);
     const close = element('button', '×', 'close');
-    close.type = 'button'; close.setAttribute('aria-label', 'Закрыть диагностику'); close.onclick = () => card.remove();
+    close.type = 'button'; close.setAttribute('aria-label', 'Close diagnostics'); close.onclick = () => card.remove();
     heading.append(title, close);
     const text = element('textarea');
     text.readOnly = true; text.rows = 15;
-    text.setAttribute('aria-label', 'Отчёт диагностики');
+    text.setAttribute('aria-label', 'Diagnostic report');
     Object.assign(text.style, { width: '100%', boxSizing: 'border-box', marginTop: '12px', font: '12px monospace' });
     const refresh = () => { text.value = JSON.stringify(diagnosticSnapshot(), null, 2); };
     const actions = element('div', '', 'actions');
-    const copy = element('button', 'Копировать отчёт', 'action primary');
+    const copy = element('button', 'Copy report', 'action primary');
     copy.type = 'button';
     copy.onclick = () => {
-      if (typeof GM_setClipboard === 'function') { GM_setClipboard(text.value, 'text'); copy.textContent = 'Скопировано'; }
+      if (typeof GM_setClipboard === 'function') { GM_setClipboard(text.value, 'text'); copy.textContent = 'Copied'; }
       else { text.focus(); text.select(); document.execCommand('copy'); }
     };
-    const retry = element('button', 'Повторить поиск', 'action'); retry.type = 'button';
+    const retry = element('button', 'Search again', 'action'); retry.type = 'button';
     retry.onclick = () => { mountButton(); refresh(); };
     actions.append(copy, retry); card.append(heading, text, actions);
     ensurePanel().prepend(card); refresh();
-    log('info', 'Диагностика', diagnosticSnapshot());
+    log('info', 'Diagnostics', diagnosticSnapshot());
   }
 
   function mountButton(id = videoId(), shorts = Boolean(shortsVideoId(location.pathname))) {
@@ -1932,10 +1933,10 @@
       const root = buttonHost.attachShadow({ mode: 'open' });
       const style = element('style'); style.textContent = theme;
       downloadButton = element('button', '', 'pill'); downloadButton.type = 'button'; downloadButton.id = 'ytmax-download-action';
-      const shortsLabel = element('label', 'Скачать', 'shorts-label');
+      const shortsLabel = element('label', 'Download', 'shorts-label');
       shortsLabel.htmlFor = downloadButton.id;
       shortsLabel.setAttribute('aria-hidden', 'true');
-      buttonLabel = element('span', 'Скачать');
+      buttonLabel = element('span', 'Download');
       downloadButton.append(downloadIcon(), buttonLabel);
       downloadButton.onclick = () => {
         const currentId = videoId();
@@ -1947,7 +1948,7 @@
     buttonHost.toggleAttribute('data-yl-shorts', shorts);
     const before = shorts ? null : like;
     if (buttonHost.parentElement !== row || buttonHost.nextElementSibling !== before) row.insertBefore(buttonHost, before);
-    if (debug.mount !== 'mounted') log('info', 'Кнопка добавлена', { strategy: anchor.strategy });
+    if (debug.mount !== 'mounted') log('info', 'Button added', { strategy: anchor.strategy });
     debug.mount = 'mounted';
     renderButton();
     syncNativeAppearance(anchor);
@@ -1975,12 +1976,12 @@
     booted = true;
     if (!claimPage(document.documentElement)) {
       debug.phase = 'duplicate';
-      log('warn', 'Другой экземпляр youtube-lick уже запущен в этой вкладке.');
+      log('warn', 'Another copy of youtube-lick is already running in this tab.');
       return;
     }
     debug.phase = 'starting';
     const info = typeof GM_info === 'object' ? GM_info : {};
-    log('info', `Старт ${VERSION}`, { manager: info.scriptHandler || 'unknown', managerVersion: info.version || 'unknown' });
+    log('info', `Starting ${VERSION}`, { manager: info.scriptHandler || 'unknown', managerVersion: info.version || 'unknown' });
     let scheduled = false;
     let mountedHref;
     const schedule = () => {
@@ -1989,7 +1990,7 @@
       requestAnimationFrame(() => {
         scheduled = false;
         mountedHref = location.href;
-        try { mountButton(); } catch (error) { debug.lastError = error.message; log('error', 'Ошибка добавления кнопки', { message: error.message }); }
+        try { mountButton(); } catch (error) { debug.lastError = error.message; log('error', 'Could not add button', { message: error.message }); }
       });
     };
     const observe = () => {
@@ -2031,12 +2032,12 @@
       for (const job of artifacts) void disposeArtifact(job);
     });
     if (typeof GM_registerMenuCommand === 'function') {
-      GM_registerMenuCommand('youtube-lick: диагностика', showDiagnostics);
-      GM_registerMenuCommand('youtube-lick: показать загрузки', () => {
+      GM_registerMenuCommand('youtube-lick: Diagnostics', showDiagnostics);
+      GM_registerMenuCommand('youtube-lick: Show downloads', () => {
         ensurePanel().hidden = false;
         for (const job of liveJobs.values()) job.ui.card.hidden = false;
       });
-      GM_registerMenuCommand('youtube-lick: очистить временные файлы', async () => {
+      GM_registerMenuCommand('youtube-lick: Clear temporary files', async () => {
         if (activeJob || artifacts.size || !navigator.locks) return;
         try {
           await navigator.locks.request('youtube-max-files', { ifAvailable: true, mode: 'exclusive' }, async lock => {
@@ -2056,7 +2057,7 @@
       if (++attempts >= 40 || (buttonHost?.isConnected && visible(buttonHost))) clearInterval(retryTimer);
     }, 750);
     setTimeout(() => {
-      if (videoId() && !buttonHost?.isConnected) log('warn', 'Кнопка не найдена. Откройте меню «youtube-lick: диагностика».', diagnosticSnapshot());
+      if (videoId() && !buttonHost?.isConnected) log('warn', 'Button not found. Open the “youtube-lick: Diagnostics” menu.', diagnosticSnapshot());
     }, 10000);
   }
 
@@ -2077,6 +2078,6 @@
       useLibraries(value) { libraries = value; libraryLoad = null; },
     });
   } else {
-    try { boot(); } catch (error) { debug.phase = 'failed'; debug.lastError = error.message; log('error', 'Ошибка запуска', { message: error.message, stack: error.stack }); }
+    try { boot(); } catch (error) { debug.phase = 'failed'; debug.lastError = error.message; log('error', 'Startup error', { message: error.message, stack: error.stack }); }
   }
 })();

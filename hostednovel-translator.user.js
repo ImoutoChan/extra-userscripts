@@ -1,10 +1,11 @@
 // ==UserScript==
 // @name         HostedNovel — Local Russian Translator
 // @namespace    hostednovel-local-translator
-// @version      1.2.1
+// @version      1.2.2
+// @author       ImoutoChan
+// @description  Translate HostedNovel chapters into Russian with local LM Studio and cache the results.
 // @updateURL    https://raw.githubusercontent.com/ImoutoChan/extra-userscripts/master/hostednovel-translator.user.js
 // @downloadURL  https://raw.githubusercontent.com/ImoutoChan/extra-userscripts/master/hostednovel-translator.user.js
-// @description  Streaming-перевод HostedNovel через LM Studio + кэш + EN/RU переключение
 // @match        https://hostednovel.com/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
@@ -26,7 +27,7 @@
             'gemma4-31b-qat-uncensored-hauhaucs-balanced-mtp',
 
         systemPrompt:
-            'Переведи на русский, предложение за предложением. Разбей на абзацы',
+            'Translate into Russian one sentence at a time. Divide the translation into paragraphs',
 
         temperature: 0.4,
 
@@ -103,7 +104,7 @@
 
 
     // =========================================================
-    // Поиск текста главы
+    // Find the chapter text
     // =========================================================
 
     function findChapterHeading() {
@@ -189,7 +190,7 @@
 
         if (!title) {
             throw new Error(
-                'Не удалось найти заголовок главы.'
+                'Could not find the chapter title.'
             );
         }
 
@@ -252,7 +253,7 @@
         });
 
 
-        // Fallback, если сайт использует DIV вместо P.
+        // Fall back to DIV elements if the site uses them instead of P.
 
         if (!blocks.length) {
             blocks = [
@@ -313,7 +314,7 @@
 
         if (!blocks.length) {
             throw new Error(
-                'Не удалось определить текст главы.'
+                'Could not identify the chapter text.'
             );
         }
 
@@ -383,12 +384,10 @@
                 .join('\n\n');
 
         /*
-         * В fingerprint входят и настройки модели.
+         * The fingerprint includes the model settings.
          *
-         * Поэтому если поменять промпт,
-         * температуру или модель, старый перевод
-         * автоматически перестанет считаться
-         * подходящим.
+         * Changing the prompt, temperature or model
+         * invalidates previously cached translations.
          */
         const fingerprint = [
             CONFIG.cacheVersion,
@@ -494,7 +493,7 @@
             value;
 
         console.log(
-            '[HostedNovel Translator] Перевод сохранён в кэш.'
+            '[HostedNovel Translator] Translation cached.'
         );
     }
 
@@ -508,7 +507,7 @@
         cachedTranslation = null;
 
         console.log(
-            '[HostedNovel Translator] Кэш текущей главы удалён.'
+            '[HostedNovel Translator] Cleared the translation cache for this chapter.'
         );
     }
 
@@ -1110,7 +1109,7 @@
     function makeAbortError() {
         const error =
             new Error(
-                'Перевод остановлен.'
+                'Translation stopped.'
             );
 
         error.name =
@@ -1212,7 +1211,7 @@
                                 new Error(
                                     event.error
                                         ?.message ||
-                                    'Ошибка LM Studio.'
+                                    'LM Studio error.'
                                 );
                         }
 
@@ -1289,7 +1288,7 @@
                             ) {
                                 finishReject(
                                     new Error(
-                                        'Tampermonkey не предоставил ReadableStream.'
+                                        'Tampermonkey did not provide a ReadableStream.'
                                     )
                                 );
 
@@ -1366,7 +1365,7 @@
 
 
                                     /*
-                                     * Fallback на полный текст chat.end.
+                                     * Fall back to the full text from chat.end.
                                      */
                                     if (
                                         !receivedMessage &&
@@ -1413,7 +1412,7 @@
                                         !receivedMessage
                                     ) {
                                         throw new Error(
-                                            'LM Studio не вернул текст.'
+                                            'LM Studio returned no text.'
                                         );
                                     }
 
@@ -1440,7 +1439,7 @@
                         onerror() {
                             finishReject(
                                 new Error(
-                                    'Не удалось подключиться к LM Studio.'
+                                    'Could not connect to LM Studio.'
                                 )
                             );
                         },
@@ -1551,7 +1550,7 @@
         );
 
     stopButton.textContent =
-        '⏹ Стоп';
+        '⏹ Stop';
 
     Object.assign(
         stopButton.style,
@@ -1597,8 +1596,8 @@
 
         translateButton.textContent =
             cachedTranslation
-                ? '♻ Перевести заново'
-                : '🌐 Перевести';
+                ? '♻ Translate again'
+                : '🌐 Translate';
 
 
         stopButton.style.display =
@@ -1618,10 +1617,10 @@
             'translation'
         ) {
             toggleButton.textContent =
-                '🇬🇧 Оригинал';
+                '🇬🇧 Original';
         } else {
             toggleButton.textContent =
-                '🇷🇺 Перевод';
+                '🇷🇺 Translation';
         }
     }
 
@@ -1643,7 +1642,7 @@
             'model_load.start'
         ) {
             status.textContent =
-                `${prefix} · загрузка модели…`;
+                `${prefix} · Loading model…`;
         }
 
         if (
@@ -1651,7 +1650,7 @@
             'prompt_processing.start'
         ) {
             status.textContent =
-                `${prefix} · обработка…`;
+                `${prefix} · Processing…`;
         }
 
         if (
@@ -1659,7 +1658,7 @@
             'message.start'
         ) {
             status.textContent =
-                `${prefix} · перевод…`;
+                `${prefix} · Translating…`;
         }
 
         if (
@@ -1692,8 +1691,7 @@
 
 
         /*
-         * Если перевод уже есть в кэше —
-         * просто показываем его.
+         * Display the cached translation if available.
          */
         if (
             cachedTranslation &&
@@ -1708,7 +1706,7 @@
             );
 
             status.textContent =
-                '⚡ Из кэша';
+                '⚡ Cached';
 
             return;
         }
@@ -1752,7 +1750,7 @@
                 }
 
                 status.textContent =
-                    `${i + 1}/${chunks.length} · отправка…`;
+                    `${i + 1}/${chunks.length} · Sending…`;
 
                 const renderer =
                     createChunkRenderer(
@@ -1798,7 +1796,7 @@
 
 
             /*
-             * Сохраняем только ПОЛНЫЙ перевод.
+             * Cache only complete translations.
              */
             saveCache(
                 fullTranslation
@@ -1806,8 +1804,7 @@
 
 
             /*
-             * После стриминга перерисовываем
-             * аккуратные абзацы.
+             * Render the final paragraphs after streaming ends.
              */
             renderFullTranslation(
                 fullTranslation
@@ -1818,7 +1815,7 @@
             );
 
             status.textContent =
-                '✓ Готово · сохранено в кэш';
+                '✓ Done · cached';
 
         } catch (error) {
             console.error(
@@ -1831,13 +1828,13 @@
                 'AbortError'
             ) {
                 status.textContent =
-                    '⏹ Остановлено · не закэшировано';
+                    '⏹ Stopped · not cached';
 
                 return;
             }
 
             status.textContent =
-                '❌ Ошибка';
+                '❌ Error';
 
             alert(
                 'HostedNovel Translator\n\n' +
@@ -1888,7 +1885,7 @@
         } catch {}
 
         status.textContent =
-            '⏹ Остановка…';
+            '⏹ Stopping…';
     }
 
 
@@ -1898,16 +1895,15 @@
 
     async function init() {
         status.textContent =
-            'Поиск главы…';
+            'Finding chapter…';
 
         chapterBlocks =
             getChapterBlocks();
 
 
         /*
-         * Запоминаем display оригинальных элементов,
-         * чтобы EN/RU можно было переключать
-         * сколько угодно раз.
+         * Save the original display styles so readers can
+         * switch between versions as often as they like.
          */
         originalDisplays =
             new Map();
@@ -1924,7 +1920,7 @@
 
 
         status.textContent =
-            'Проверка кэша…';
+            'Checking cache…';
 
         cacheKey =
             await buildCacheKey(
@@ -1939,10 +1935,9 @@
             cachedTranslation
         ) {
             /*
-             * Готовим перевод, но НЕ показываем
-             * автоматически.
+             * Prepare the translation without displaying it.
              *
-             * При открытии страницы остаётся EN.
+             * Keep the original text visible on page load.
              */
             createTranslationContainer();
 
@@ -1955,7 +1950,7 @@
             );
 
             status.textContent =
-                '⚡ Перевод в кэше';
+                '⚡ Translation cached';
 
         } else {
             status.textContent =
@@ -1986,8 +1981,8 @@
             'click',
             () => {
                 /*
-                 * Если есть кэш, эта кнопка
-                 * означает именно "перевести заново".
+                 * When a cached translation exists, this button
+                 * explicitly requests a new translation.
                  */
                 translateChapter(
                     !!cachedTranslation
